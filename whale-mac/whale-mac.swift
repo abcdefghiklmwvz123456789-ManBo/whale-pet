@@ -1,4 +1,4 @@
-// whale-mac.swift —— 小鲸鱼余额挂件 macOS 版（v1.1.0）
+// whale-mac.swift —— 小鲸鱼余额挂件 macOS 版（v1.1.1）
 // 功能对齐 Windows 版：无边框透明置顶 / 气泡余额+今日用量 / 摸头GIF / 双音效+音量档
 // 拖拽边缘吸附 / 北京时间+峰谷时钟 / 60秒自动刷新 / 单实例锁 / 右键菜单
 // 编译：swiftc -O whale-mac.swift -o whale-pet-mac
@@ -6,19 +6,36 @@
 import AppKit
 import Darwin
 
-// ---------- 常量：台词库 ----------
-let petLines = [
+// ---------- 常量：台词库（按峰谷分池：高峰=工作日9-12/14-18，节假日与周末全天谷价） ----------
+let linesNeutral = [
     "又来看我啦",
     "余额还行，放心花",
     "你今天花得不多，稳",
-    "谷价时段，随便跑",
-    "高峰时段，省着点用",
     "我记账记得清清楚楚",
     "点我一下就想看余额是吧",
     "这钱我盯着呢，跑不了",
-    "凌晨了，还折腾呢",
     "要不要看看今天花了多少"
 ]
+let linesValley = ["谷价时段，随便跑", "半价时间，不跑白不跑"]
+let linesPeak   = ["高峰时段，省着点用"]
+
+// 法定节假日表（北京时间当天全天按谷价计；以国务院公告为准，调休补班的周末未计入）
+let holidays: Set<String> = [
+    "2027-01-01",
+    "2027-02-05","2027-02-06","2027-02-07","2027-02-08","2027-02-09","2027-02-10","2027-02-11",
+    "2027-04-05",
+    "2027-05-01","2027-05-02","2027-05-03","2027-05-04","2027-05-05",
+    "2027-06-09",
+    "2027-09-15",
+    "2027-10-01","2027-10-02","2027-10-03","2027-10-04","2027-10-05","2027-10-06","2027-10-07"
+]
+
+let dayFmt: DateFormatter = {
+    let f = DateFormatter()
+    f.dateFormat = "yyyy-MM-dd"
+    f.timeZone = TimeZone(identifier: "Asia/Shanghai")
+    return f
+}()
 
 let winW: CGFloat = 200, winH: CGFloat = 262
 let whaleW: CGFloat = 132, whaleH: CGFloat = 165
@@ -310,8 +327,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         layoutViews()
     }
+    // 峰谷判断：节假日全天谷价；工作日9:00-12:00/14:00-18:00高峰，其余谷价
+    func isPeakTime(_ date: Date) -> Bool {
+        if holidays.contains(dayFmt.string(from: date)) { return false }
+        let comp = Calendar(identifier: .gregorian).dateComponents(in: cnTZ, from: date)
+        guard let wd = comp.weekday, let h = comp.hour, let m = comp.minute else { return false }
+        let mins = h * 60 + m
+        let isWeekday = wd >= 2 && wd <= 6
+        return isWeekday && ((mins >= 540 && mins < 720) || (mins >= 840 && mins < 1080))
+    }
+
     func sayLine() {
-        sayField.stringValue = petLines.randomElement() ?? ""
+        let peak = isPeakTime(Date())
+        var pool = linesNeutral
+        pool += peak ? linesPeak : linesValley
+        let hc = Calendar(identifier: .gregorian).dateComponents(in: cnTZ, from: Date())
+        if (hc.hour ?? 0) < 5 { pool += ["凌晨了，还折腾呢"] }
+        sayField.stringValue = pool.randomElement() ?? ""
         sayField.isHidden = false
         layoutViews()
         sayTimer?.invalidate()
@@ -326,10 +358,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let now = Date()
         clockField.stringValue = clockFmt.string(from: now) + " 北京"
         let comp = Calendar(identifier: .gregorian).dateComponents(in: cnTZ, from: now)
-        let wd = comp.weekday ?? 1
-        let mins = (comp.hour ?? 0) * 60 + (comp.minute ?? 0)
-        let isWeekday = wd >= 2 && wd <= 6
-        let peak = isWeekday && ((mins >= 540 && mins < 720) || (mins >= 840 && mins < 1080))
+        let peak = isPeakTime(now)
         if peak {
             tagField.stringValue = "高峰"
             tagField.textColor = NSColor(srgbRed: 1, green: 0xB8/255.0, blue: 0x6C/255.0, alpha: 1)

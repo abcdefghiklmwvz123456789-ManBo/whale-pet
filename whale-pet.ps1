@@ -30,18 +30,46 @@ Add-Type -Namespace Pet -Name Win -MemberDefinition @'
 '@
 try { [void][Pet.Dpi]::SetProcessDPIAware() } catch { }
 
-$script:lines = @(
+# ---------- 台词库（按峰谷分池：高峰=工作日9-12/14-18，节假日与周末全天谷价） ----------
+$script:linesNeutral = @(
   '又来看我啦',
   '余额还行，放心花',
   '你今天花得不多，稳',
-  '谷价时段，随便跑',
-  '高峰时段，省着点用',
   '我记账记得清清楚楚',
   '点我一下就想看余额是吧',
   '这钱我盯着呢，跑不了',
-  '凌晨了，还折腾呢',
   '要不要看看今天花了多少'
 )
+$script:linesValley = @(
+  '谷价时段，随便跑',
+  '半价时间，不跑白不跑'
+)
+$script:linesPeak = @(
+  '高峰时段，省着点用'
+)
+
+# 法定节假日表（北京时间当天全天按谷价计；以国务院公告为准，调休补班的周末未计入）
+$script:holidays = @(
+  '2027-01-01',
+  '2027-02-05','2027-02-06','2027-02-07','2027-02-08','2027-02-09','2027-02-10','2027-02-11',
+  '2027-04-05',
+  '2027-05-01','2027-05-02','2027-05-03','2027-05-04','2027-05-05',
+  '2027-06-09',
+  '2027-09-15',
+  '2027-10-01','2027-10-02','2027-10-03','2027-10-04','2027-10-05','2027-10-06','2027-10-07'
+)
+
+function Test-IsPeakTime {
+  param($cn)
+  try {
+    if ($script:holidays -contains $cn.ToString('yyyy-MM-dd')) { return $false }
+    if ($cn.DayOfWeek -ge [DayOfWeek]::Monday -and $cn.DayOfWeek -le [DayOfWeek]::Friday) {
+      $t = $cn.TimeOfDay
+      if (($t -ge [TimeSpan]'09:00:00' -and $t -lt [TimeSpan]'12:00:00') -or ($t -ge [TimeSpan]'14:00:00' -and $t -lt [TimeSpan]'18:00:00')) { return $true }
+    }
+  } catch { }
+  return $false
+}
 
 function Get-ApiKey {
   if (-not (Test-Path $credPath)) { return $null }
@@ -232,7 +260,12 @@ function Update-Bubble {
 }
 
 function Say-Line {
-  $sayText.Text = $script:lines[(Get-Random -Minimum 0 -Maximum $script:lines.Count)]
+  $cn = $null
+  try { $cn = [System.TimeZoneInfo]::ConvertTime([DateTime]::UtcNow, $script:cnTz) } catch { $cn = Get-Date }
+  $pool = $script:linesNeutral
+  if (Test-IsPeakTime $cn) { $pool = $pool + $script:linesPeak } else { $pool = $pool + $script:linesValley }
+  if ($cn.Hour -lt 5) { $pool = $pool + @('凌晨了，还折腾呢') }
+  $sayText.Text = $pool[(Get-Random -Minimum 0 -Maximum $pool.Count)]
   $sayText.Visibility = 'Visible'
   $script:sayTimer.Stop()
   $script:sayTimer.Start()

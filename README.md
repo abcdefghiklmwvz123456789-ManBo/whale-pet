@@ -6,8 +6,8 @@
 
 | 平台 | 版本 | 下载文件 |
 |---|---|---|
-| **Windows** 10/11 | [v1.0.0 · Windows 版](https://github.com/abcdefghiklmwvz123456789-ManBo/whale-pet/releases/tag/v1.0.0) | `whale-pet-v1.0.0.zip` |
-| **macOS** 12+ | [v1.1.0 · macOS 版](https://github.com/abcdefghiklmwvz123456789-ManBo/whale-pet/releases/tag/v1.1.0) | `whale-pet-v1.1.0-mac.zip` |
+| **Windows** 10/11 | [v1.1.1 · Windows 版](https://github.com/abcdefghiklmwvz123456789-ManBo/whale-pet/releases/tag/v1.1.1) | `whale-pet-v1.1.1-win.zip` |
+| **macOS** 12+ | [v1.1.1 · macOS 版](https://github.com/abcdefghiklmwvz123456789-ManBo/whale-pet/releases/tag/v1.1.1) | `whale-pet-v1.1.1-mac.zip` |
 
 > 两个版本共用同一份源码仓库，按平台各下各的包即可。也可以直接 clone 仓库手动跑源码。
 
@@ -25,8 +25,9 @@
 - 💰 自动轮询 DeepSeek API 余额，余额变动时气泡提醒
 - 🕐 实时北京时间时钟 + **峰谷时段标签**：
   - 🟠 高峰（橙色）：工作日 9:00–12:00、14:00–18:00（北京时间）
-  - 🟢 谷价（绿色）：其余时间，**周末全天谷价**
-  - 与 DeepSeek API 错峰定价规则一致，谷价时段随便跑
+  - 🟢 谷价（绿色）：其余时间，**周末与法定节假日全天谷价**（内置节假日表）
+  - 与 DeepSeek API 峰谷定价规则一致，谷价时段随便跑
+- 💬 点击台词按峰谷分池：谷价时段说"谷价随便跑"，高峰说"省着点用"，凌晨 0–5 点额外触发熬夜台词
 - 🔊 摸头/点击音效
 - 🖱️ 拖拽 + 位置记忆（重启回到原地）
 - 右键菜单：刷新余额、重置位置、自检、退出
