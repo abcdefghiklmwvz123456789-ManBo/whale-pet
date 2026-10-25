@@ -1,4 +1,4 @@
-﻿# whale-pet 🐋
+# whale-pet 🐋
 
 > 一只住在 Windows / macOS 桌面右下角的 DeepSeek 鲸鱼娘挂件
 
@@ -30,33 +30,7 @@
 - 💬 点击台词按峰谷分池：谷价时段说"谷价随便跑"，高峰说"省着点用"，凌晨 0–5 点额外触发熬夜台词
 - 🔊 摸头/点击音效
 - 🖱️ 拖拽 + 位置记忆（重启回到原地）
-
-### v1.1.2 新增
-
-- ⏳ **峰谷切换倒计时**：时间条后面直接显示「→高峰 2h13m」，到点自动提醒一次（可在菜单关）
-- 📊 **今日用量进度条**：以近 7 日峰值的日均当预算，正常蓝 / 接近橙 / 超了红
-- 📈 **用量统计面板**：今日 / 昨日 / 近 7 天 / 近 30 天 / 最近充值 + 近 7 天柱状图
-- 🧾 **消耗账本**：每次余额变化写 `pet-ledger.jsonl`，可一键导出 JSONL/CSV
-- 🔔 **余额提醒**：低于阈值（默认 ¥5）转橙色并在气泡上提示，每天只提醒一次
-- 💤 **休息提醒**：连续用满 60 分钟说一句，真的离开了（5 分钟没输入）就自动重新计时
-- 🙃 **发呆台词**：5 分钟没碰键鼠时自己嘟囔一句
-- 🖥️ **系统托盘图标**：左键显示/隐藏，右键完整菜单，鼠标悬停看余额和峰谷
-- ⌨️ **全局快捷键**：`Ctrl+Shift+F9` 立即刷新，`Ctrl+Shift+F10` 显示/隐藏
-- 🚀 **开机自启**：默认开启，自动写 `启动\whale-pet-autostart.vbs`，用 wscript 以隐藏窗口拉起（**开机不闪黑框**），菜单里可随时关掉
-- 🖱️ **滚轮缩放**：0.6x–1.8x，也可在「大小」菜单里选
-- ⌨️ **双击打开 DSH**：双击鲸鱼娘直接切到 DeepSeek Harness 窗口
-- 🔑 **右键设置 API Key**：不再只认 DSH 凭证文件，可自己填（存 `~/.whale-pet/key.txt`）
-- 🧩 **多实例**：`-Instance=left` 参数可再开一只放在另一块屏幕（状态文件互不影响）
-
-### v1.1.2 修复
-
-- 🐛 **节假日判定没生效**：时钟里的峰谷标签以前没查节假日表，国庆春节照样显示「高峰」
-- 🐛 **跨日不清零**：以前跨天时会把前一天的花费继续累加，现在自动归档到历史并重新起算
-- 🐛 **记账偏差**：旧版把「前一分钟的花费」也会算进今日，现在只认首次观测和余额下降
-- 🐛 **吞异常**：内部异常以前静默丢弃，现在写进 `pet-error.log`
-- 🐛 **改过的音效不重拷**：替换 `Ya1.wav` 等文件后现在会自动同步（按大小+修改时间）
-- 🐛 **多显示器**：「回到右下角」和拖拽吸附现在认鼠标所在那块屏
-- 🐛 **气泡顶出屏幕**：窗口高度改为自适应，气泡出现时向上长，顶到屏幕边就不再长
+- 右键菜单：刷新余额、重置位置、自检、退出
 
 ## 运行要求
 
@@ -104,27 +78,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File .\whale-
 | `whale-mac/install.command` | macOS 一键安装（编译 → 生成 WhalePet.app → 启动） |
 | `Ya1.wav` `Ya2.wav` `D1.wav` `D2.wav` | 音效 |
 | `whale.png` / `rua.gif` | 鲸鱼娘素材（来自原挂件） |
-| `tests/run-tests.ps1` | 无界面回归测试（峰谷判定 / 切换点 / 时长格式） |
-| `CHANGELOG.md` | 版本变更记录 |
-| `whale-pet-state.json` | 运行时状态（位置、余额、历史，自动生成） |
-| `pet-ledger.jsonl` | 运行时消耗账本（自动生成，可导出） |
-| `pet-error.log` | 运行时错误日志（只记异常） |
-
-## 自检与调试
-
-```powershell
-# 无界面自检：打印 PowerShell 版本、资源、GIF 帧数、API 是否连通
-powershell -NoProfile -ExecutionPolicy Bypass -File .\whale-pet.ps1 -Diag
-
-# 回归测试
-powershell -NoProfile -ExecutionPolicy Bypass -File .\tests\run-tests.ps1
-
-# 演示一次点击效果（3 秒后自动触发，12 秒后退出）
-powershell -NoProfile -ExecutionPolicy Bypass -File .\whale-pet.ps1 -SelfTest
-
-# 再开一只放在另一边（状态文件独立）
-powershell -NoProfile -ExecutionPolicy Bypass -File .\whale-pet.ps1 -Instance=left
-```
 
 ## License
 

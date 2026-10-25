@@ -7,15 +7,15 @@
     <key>CFBundleName</key>
     <string>WhalePet</string>
     <key>CFBundleDisplayName</key>
-    <string>灏忛哺楸兼寕浠?/string>
+    <string>小鲸鱼挂件</string>
     <key>CFBundleExecutable</key>
     <string>whale-pet-mac</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.1.2</string>
+    <string>1.1.1</string>
     <key>CFBundleVersion</key>
-    <string>1.1.2</string>
+    <string>1.1.1</string>
     <key>LSUIElement</key>
     <true/>
     <key>NSHighResolutionCapable</key>
