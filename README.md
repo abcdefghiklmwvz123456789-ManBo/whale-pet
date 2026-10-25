@@ -6,8 +6,8 @@
 
 | 平台 | 版本 | 下载文件 |
 |---|---|---|
-| **Windows** 10/11 | [v1.1.1 · Windows 版](https://github.com/abcdefghiklmwvz123456789-ManBo/whale-pet/releases/tag/v1.1.1) | `whale-pet-v1.1.1-win.zip` |
-| **macOS** 12+ | [v1.1.1 · macOS 版](https://github.com/abcdefghiklmwvz123456789-ManBo/whale-pet/releases/tag/v1.1.1) | `whale-pet-v1.1.1-mac.zip` |
+| **Windows** 10/11 | [v2.0.0 · Windows 版](https://github.com/abcdefghiklmwvz123456789-ManBo/whale-pet/releases/tag/v2.0.0) | `whale-pet-v2.0.0-win.zip` |
+| **macOS** 12+ | [v2.0.0 · macOS 版](https://github.com/abcdefghiklmwvz123456789-ManBo/whale-pet/releases/tag/v2.0.0) | `whale-pet-v2.0.0-mac.zip` |
 
 > 两个版本共用同一份源码仓库，按平台各下各的包即可。也可以直接 clone 仓库手动跑源码。
 
