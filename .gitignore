@@ -1,6 +1,9 @@
 # 运行时产生的本地文件
 pet-error.log
 whale-pet-state.json
+whale-pet-state.*.json
+whale-pet-state.json.tmp
+pet-ledger.jsonl
 popup-*.log
 lockdown-backup/
 *.log
