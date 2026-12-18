@@ -17,11 +17,13 @@ $statePath = Join-Path $root 'whale-pet-state.json'
 $errPath   = Join-Path $root 'pet-error.log'
 $credPath  = Join-Path $env:USERPROFILE '.dsh\.credentials.yaml'
 $dshwPath  = Join-Path $env:USERPROFILE '.dsh\.dshw-usage.json'
+$keyTxtPath = Join-Path $env:USERPROFILE '.whale-pet\key.txt'
 
 Add-Type -AssemblyName PresentationFramework
 Add-Type -AssemblyName PresentationCore
 Add-Type -AssemblyName WindowsBase
 Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
 
 Add-Type -Namespace Pet -Name Dpi -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware();'
 Add-Type -Namespace Pet -Name Win -MemberDefinition @'
@@ -71,10 +73,20 @@ function Test-IsPeakTime {
   return $false
 }
 
+function Get-CnToday {
+  [System.TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'China Standard Time').ToString('yyyy-MM-dd')
+}
+
 function Get-ApiKey {
+  if (Test-Path $keyTxtPath) {
+    try {
+      $k = (Get-Content $keyTxtPath -Raw).Trim()
+      if (-not [string]::IsNullOrWhiteSpace($k)) { return $k }
+    } catch { }
+  }
   if (-not (Test-Path $credPath)) { return $null }
   $m = Select-String -Path $credPath -Pattern 'DEEPSEEK_API_KEY:\s*([^\s#]+)' -ErrorAction SilentlyContinue
-  if ($m) { return $m.Matches[0].Groups[1].Value.Trim() }
+  if ($m) { return $m.Matches[0].Groups[1].Value.Trim().Trim('"').Trim("'") }
   return $null
 }
 
@@ -90,15 +102,17 @@ function Load-State {
       foreach ($k in @($s.Keys)) { if ($o.PSObject.Properties.Name -contains $k) { $s[$k] = $o.$k } }
     } catch { }
   }
-  if ($s.day -ne (Get-Date -Format 'yyyy-MM-dd') -and (Test-Path $dshwPath)) {
+  $today = Get-CnToday
+  if ($s.day -ne $today -and (Test-Path $dshwPath)) {
     try {
       $w = (Get-Content $dshwPath -Raw) | ConvertFrom-Json
-      if ($w.date -eq (Get-Date -Format 'yyyy-MM-dd') -and $null -ne $w.dayStart) {
+      if ($w.date -eq $today -and $null -ne $w.dayStart) {
         $s.day = $w.date; $s.dayStart = [double]$w.dayStart
         $s.todayUsage = [double]$w.todayUsage; $s.lastBalance = [double]$w.lastBalance
       }
     } catch { }
   }
+  if ($s.day -ne $today) { $s.todayUsage = 0.0 }
   return $s
 }
 
@@ -384,11 +398,12 @@ $script:bgPollTimer.Add_Tick({
     $parsedBal = 0.0
     if ([double]::TryParse([string]$script:bg.result, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$parsedBal)) { $bal = $parsedBal }
     if ($null -ne $bal) {
-      $today = Get-Date -Format 'yyyy-MM-dd'
+      $today = Get-CnToday
       $b = $script:state
-      if ($b.day -ne $today) { $b.day = $today; $b.dayStart = $bal; $b.todayUsage = 0.0 }
+      $isNewDay = $b.day -ne $today
+      if ($isNewDay) { $b.day = $today; $b.dayStart = $bal; $b.todayUsage = 0.0 }
       if ($null -eq $b.dayStart) { $b.dayStart = $bal }
-      if ($null -ne $b.lastBalance -and $bal -lt [double]$b.lastBalance) {
+      if (-not $isNewDay -and $null -ne $b.lastBalance -and $bal -lt [double]$b.lastBalance) {
         $b.todayUsage = [math]::Round([double]$b.todayUsage + ([double]$b.lastBalance - $bal), 6)
       }
       $b.lastBalance = $bal
@@ -425,6 +440,50 @@ function Refresh-Balance {
   if ($null -ne $script:dragFrom) { return }
   Start-BalanceJob
 }
+
+function Show-ApiKeyPrompt {
+  $form = New-Object System.Windows.Forms.Form
+  $form.Text = '设置 DeepSeek API Key'
+  $form.ClientSize = [System.Drawing.Size]::new(390, 130)
+  $form.StartPosition = 'CenterScreen'
+  $form.FormBorderStyle = 'FixedDialog'
+  $form.MaximizeBox = $false
+  $form.MinimizeBox = $false
+  $form.TopMost = $true
+
+  $label = New-Object System.Windows.Forms.Label
+  $label.Text = '请输入 DeepSeek API Key：'
+  $label.AutoSize = $true
+  $label.Location = [System.Drawing.Point]::new(12, 15)
+  $keyBox = New-Object System.Windows.Forms.TextBox
+  $keyBox.Location = [System.Drawing.Point]::new(15, 42)
+  $keyBox.Size = [System.Drawing.Size]::new(360, 23)
+  $keyBox.UseSystemPasswordChar = $true
+  $ok = New-Object System.Windows.Forms.Button
+  $ok.Text = '保存'
+  $ok.DialogResult = 'OK'
+  $ok.Location = [System.Drawing.Point]::new(214, 85)
+  $cancel = New-Object System.Windows.Forms.Button
+  $cancel.Text = '取消'
+  $cancel.DialogResult = 'Cancel'
+  $cancel.Location = [System.Drawing.Point]::new(300, 85)
+  $form.AcceptButton = $ok
+  $form.CancelButton = $cancel
+  foreach ($ctrl in @($label, $keyBox, $ok, $cancel)) { $form.Controls.Add($ctrl) }
+
+  try {
+    if ($form.ShowDialog() -ne [System.Windows.Forms.DialogResult]::OK) { return }
+    $v = $keyBox.Text.Trim()
+    if ([string]::IsNullOrWhiteSpace($v)) { return }
+    [void][IO.Directory]::CreateDirectory((Split-Path -Parent $keyTxtPath))
+    [IO.File]::WriteAllText($keyTxtPath, $v)
+    $script:key = $v
+    $bubbleText.Text = '余额获取中…'
+    Refresh-Balance
+  } finally {
+    $form.Dispose()
+  }
+}
 # ---------- 初始位置（越界自动回右下角） ----------
 $wa = [System.Windows.SystemParameters]::WorkArea
 $win.WindowStartupLocation = 'Manual'
@@ -453,6 +512,7 @@ $miFx1     = New-Object System.Windows.Controls.MenuItem; $miFx1.Header     = '�
 $miMute    = New-Object System.Windows.Controls.MenuItem; $miMute.Header    = '静音';         $miMute.IsCheckable = $true
 $miTop     = New-Object System.Windows.Controls.MenuItem; $miTop.Header     = if ($script:state.topmost) { '取消置顶' } else { '设为置顶' }
 $miReset   = New-Object System.Windows.Controls.MenuItem; $miReset.Header   = '回到右下角'
+$miKey     = New-Object System.Windows.Controls.MenuItem; $miKey.Header     = '设置 API Key'
 $miExit    = New-Object System.Windows.Controls.MenuItem; $miExit.Header    = '退出挂件'
 
 $miDuck.IsChecked = ($script:state.sound -eq 'duck')
@@ -498,6 +558,7 @@ $miReset.Add_Click({
   $script:state.x = $win.Left; $script:state.y = $win.Top
   Save-State $script:state
 })
+$miKey.Add_Click({ Show-ApiKeyPrompt })
 $miExit.Add_Click({ $win.Close() })
 
 $menu.Items.Add($miRefresh) | Out-Null
@@ -510,6 +571,7 @@ $menu.Items.Add($miMute)    | Out-Null
 $menu.Items.Add((New-Object System.Windows.Controls.Separator)) | Out-Null
 $menu.Items.Add($miTop)     | Out-Null
 $menu.Items.Add($miReset)   | Out-Null
+$menu.Items.Add($miKey)     | Out-Null
 $menu.Items.Add((New-Object System.Windows.Controls.Separator)) | Out-Null
 $menu.Items.Add($miExit)    | Out-Null
 $win.ContextMenu = $menu

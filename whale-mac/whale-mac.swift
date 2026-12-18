@@ -62,7 +62,10 @@ let dshCredPath = NSHomeDirectory() + "/.dsh/.credentials.yaml"
 
 func loadState() -> PetState {
     if let data = fm.contents(atPath: statePath),
-       let s = try? JSONDecoder().decode(PetState.self, from: data) { return s }
+       var s = try? JSONDecoder().decode(PetState.self, from: data) {
+        if s.day != dayFmt.string(from: Date()) { s.todayUsage = 0 }
+        return s
+    }
     return PetState()
 }
 func saveState(_ s: PetState) {
@@ -70,8 +73,12 @@ func saveState(_ s: PetState) {
     if let data = try? JSONEncoder().encode(s) { try? data.write(to: URL(fileURLWithPath: statePath)) }
 }
 
-// ---------- API Key：优先 DSH 凭证，其次自有配置 ----------
+// ---------- API Key：優先自有設定，其次 DSH 憑證 ----------
 func readApiKey() -> String? {
+    if let txt = try? String(contentsOfFile: keyTxtPath, encoding: .utf8) {
+        let v = txt.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !v.isEmpty { return v }
+    }
     if let txt = try? String(contentsOfFile: dshCredPath, encoding: .utf8) {
         for line in txt.components(separatedBy: .newlines) {
             let t = line.trimmingCharacters(in: .whitespaces)
@@ -80,10 +87,6 @@ func readApiKey() -> String? {
                 if !v.isEmpty { return String(v) }
             }
         }
-    }
-    if let txt = try? String(contentsOfFile: keyTxtPath, encoding: .utf8) {
-        let v = txt.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !v.isEmpty { return v }
     }
     return nil
 }
@@ -448,13 +451,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return
         }
         let today = dayFmt.string(from: Date())
-        if state.day != today {
+        let isNewDay = state.day != today
+        if isNewDay {
             state.day = today
             state.dayStart = bal
             state.todayUsage = 0
         }
         if state.dayStart == nil { state.dayStart = bal }
-        if let last = state.lastBalance, bal < last {
+        if !isNewDay, let last = state.lastBalance, bal < last {
             state.todayUsage = ((state.todayUsage * 1e6).rounded() + ((last - bal) * 1e6).rounded()) / 1e6
         }
         state.lastBalance = bal
@@ -539,7 +543,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let alert = NSAlert()
         alert.messageText = "填入 DeepSeek API Key"
         alert.informativeText = "platform.deepseek.com 获取，仅存本机 ~/.whale-pet/key.txt"
-        let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
+        let input = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
         input.placeholderString = "sk-..."
         if let k = apiKey { input.stringValue = k }
         alert.accessoryView = input
