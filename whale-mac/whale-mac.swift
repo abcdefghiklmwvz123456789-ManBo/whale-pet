@@ -160,6 +160,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var ruaTimer: Timer?
     var clockTimer: Timer?
     var refreshTimer: Timer?
+    var isRefreshing = false
 
     var downMouse: NSPoint = .zero
 
@@ -277,7 +278,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let textW: CGFloat = bubbleW - pad * 2
 
         bubbleView.frame = NSRect(x: winW - 8 - bubbleW, y: winH - bubbleH, width: bubbleW, height: bubbleH)
-        bubbleView.isHidden = !hasBal
+        bubbleView.isHidden = !hasBal || !state.bubble
         // say 在下、余额在上（bubble 内坐标 y 自下而上）
         sayField.frame = NSRect(x: pad, y: 8, width: textW, height: sayH)
         balanceField.frame = NSRect(x: pad, y: 8 + (hasSay ? sayH + 3 : 0), width: textW, height: balH)
@@ -418,6 +419,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             if state.lastBalance == nil { updateBubble() }
             return
         }
+        guard !isRefreshing else { return }
+        isRefreshing = true
         var req = URLRequest(url: URL(string: "https://api.deepseek.com/user/balance")!)
         req.timeoutInterval = 20
         req.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
@@ -430,7 +433,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                let tb = first["total_balance"] as? String {
                 bal = Double(tb)
             }
-            DispatchQueue.main.async { self.applyBalance(bal) }
+            DispatchQueue.main.async {
+                self.isRefreshing = false
+                self.applyBalance(bal)
+            }
         }.resume()
     }
     func applyBalance(_ bal: Double?) {
@@ -458,6 +464,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     // ---------- 右键菜单 ----------
     func showMenu(at p: NSPoint) {
+        MenuTarget.shared.handlers.removeAll()
         let menu = NSMenu()
         menu.autoenablesItems = false
 

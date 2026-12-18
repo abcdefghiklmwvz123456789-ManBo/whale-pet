@@ -19,7 +19,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp Info.plist "$APP/Contents/"
 cp build/whale-pet-mac "$APP/Contents/MacOS/"
-for f in whale.png rua.gif Ya1.wav Ya2.wav D1.wav D2.wav; do
+for f in ../whale.png ../rua.gif ../Ya1.wav ../Ya2.wav ../D1.wav ../D2.wav; do
   [ -f "$f" ] && cp "$f" "$APP/Contents/Resources/"
 done
 

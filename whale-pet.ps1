@@ -372,11 +372,17 @@ $script:bgPollTimer.Interval = [TimeSpan]::FromMilliseconds(400)
 $script:bgPollTimer.Add_Tick({
   if (-not $script:bgBusy) { return }
   try {
-    if ($script:bgPs.InvocationStateInfo.State -ne 'Completed') { return }
+    $jobState = $script:bgPs.InvocationStateInfo.State
+    if ($jobState -notin @('Completed', 'Failed', 'Stopped')) { return }
     try { $script:bgPs.EndInvoke($script:bgHandle) } catch { }
+    try { $script:bgPs.Dispose() } catch { }
+    $script:bgPs = $null
+    $script:bgHandle = $null
     $script:bgBusy = $false
+    $script:bgPollTimer.Stop()
     $bal = $null
-    if (-not [string]::IsNullOrEmpty([string]$script:bg.result)) { $bal = [double]$script:bg.result }
+    $parsedBal = 0.0
+    if ([double]::TryParse([string]$script:bg.result, [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$parsedBal)) { $bal = $parsedBal }
     if ($null -ne $bal) {
       $today = Get-Date -Format 'yyyy-MM-dd'
       $b = $script:state
@@ -405,7 +411,7 @@ function Start-BalanceJob {
     try {
       $r = Invoke-RestMethod -Uri 'https://api.deepseek.com/user/balance' -Headers @{ Authorization = ("Bearer " + $apiKey) } -TimeoutSec 20
       $info = $r.balance_infos | Select-Object -First 1
-      $box.result = [string]$info.total_balance
+      $box.result = [Convert]::ToString($info.total_balance, [Globalization.CultureInfo]::InvariantCulture)
     } catch { $box.err = $_.Exception.Message }
   })
   [void]$script:bgPs.AddArgument($script:bg)
@@ -445,7 +451,7 @@ $miVol     = New-Object System.Windows.Controls.MenuItem; $miVol.Header     = '�
 $miDuck    = New-Object System.Windows.Controls.MenuItem; $miDuck.Header    = '音效：小黄鸭'; $miDuck.IsCheckable = $true
 $miFx1     = New-Object System.Windows.Controls.MenuItem; $miFx1.Header     = '音效：音效1';  $miFx1.IsCheckable = $true
 $miMute    = New-Object System.Windows.Controls.MenuItem; $miMute.Header    = '静音';         $miMute.IsCheckable = $true
-$miTop     = New-Object System.Windows.Controls.MenuItem; $miTop.Header     = '取消置顶'
+$miTop     = New-Object System.Windows.Controls.MenuItem; $miTop.Header     = if ($script:state.topmost) { '取消置顶' } else { '设为置顶' }
 $miReset   = New-Object System.Windows.Controls.MenuItem; $miReset.Header   = '回到右下角'
 $miExit    = New-Object System.Windows.Controls.MenuItem; $miExit.Header    = '退出挂件'
 
@@ -575,7 +581,8 @@ $win.Add_Closed({ foreach ($tm in @($timer, $script:sayTimer, $script:ruaTimer, 
 $win.Show()
 $h = (New-Object System.Windows.Interop.WindowInteropHelper($win)).Handle
 [void][Pet.Win]::ShowWindow($h, 4)
-[void][Pet.Win]::SetWindowPos($h, ([IntPtr](-1)), 0, 0, 0, 0, 0x0053)
+$zOrder = if ($win.Topmost) { [IntPtr](-1) } else { [IntPtr](-2) }
+[void][Pet.Win]::SetWindowPos($h, $zOrder, 0, 0, 0, 0, 0x0053)
 try { $script:dpiScale = [System.Windows.Media.VisualTreeHelper]::GetDpi($win).DpiScaleX } catch { }
 Refresh-Balance
 
