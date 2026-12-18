@@ -18,6 +18,14 @@ let linesNeutral = [
 ]
 let linesValley = ["谷价时段，随便跑", "半价时间，不跑白不跑"]
 let linesPeak   = ["高峰时段，省着点用"]
+let linesSecret = [
+    "呜哇，被你摸出彩蛋了",
+    "连续摸头，会秃的啦",
+    "嘿嘿，最喜欢这样了",
+    "再摸我就要融化了",
+    "你手速好快呀",
+    "挠到痒处了，再来一下"
+]
 
 // 法定节假日表（北京时间当天全天按谷价计；以国务院公告为准，调休补班的周末未计入）
 let holidays: Set<String> = [
@@ -30,12 +38,35 @@ let holidays: Set<String> = [
     "2027-10-01","2027-10-02","2027-10-03","2027-10-04","2027-10-05","2027-10-06","2027-10-07"
 ]
 
+struct Festival {
+    let name: String
+    let emoji: String
+    let color: NSColor
+}
+
+let festivals: [String: Festival] = [
+    "01-01": Festival(name: "元旦", emoji: "🎆", color: NSColor(srgbRed: 1, green: 0x6B/255.0, blue: 0x6B/255.0, alpha: 1)),
+    "02-14": Festival(name: "情人节", emoji: "💗", color: NSColor(srgbRed: 1, green: 0x7F/255.0, blue: 0xB2/255.0, alpha: 1)),
+    "05-20": Festival(name: "520", emoji: "💕", color: NSColor(srgbRed: 1, green: 0x8F/255.0, blue: 0xB2/255.0, alpha: 1)),
+    "06-01": Festival(name: "儿童节", emoji: "🎈", color: NSColor(srgbRed: 1, green: 0xC9/255.0, blue: 0x6B/255.0, alpha: 1)),
+    "10-01": Festival(name: "国庆", emoji: "🎉", color: NSColor(srgbRed: 1, green: 0x6B/255.0, blue: 0x6B/255.0, alpha: 1)),
+    "12-24": Festival(name: "平安夜", emoji: "🍎", color: NSColor(srgbRed: 0x6B/255.0, green: 0xE9/255.0, blue: 0x8A/255.0, alpha: 1)),
+    "12-25": Festival(name: "圣诞", emoji: "🎄", color: NSColor(srgbRed: 0x6B/255.0, green: 0xE9/255.0, blue: 0x8A/255.0, alpha: 1)),
+    "12-31": Festival(name: "跨年夜", emoji: "🎇", color: NSColor(srgbRed: 1, green: 0xB8/255.0, blue: 0x6C/255.0, alpha: 1)),
+]
+
 let dayFmt: DateFormatter = {
     let f = DateFormatter()
     f.dateFormat = "yyyy-MM-dd"
     f.timeZone = TimeZone(identifier: "Asia/Shanghai")
     return f
 }()
+
+func festival(_ date: Date) -> Festival? {
+    let full = dayFmt.string(from: date)
+    let key = String(full.dropFirst(5))
+    return festivals[key]
+}
 
 let winW: CGFloat = 200, winH: CGFloat = 262
 let whaleW: CGFloat = 132, whaleH: CGFloat = 165
@@ -52,6 +83,43 @@ struct PetState: Codable {
     var sound: String = "duck"
     var volume: Double = 80
     var topmost: Bool = true
+    var speak: Bool = false
+
+    init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case x, y, day, dayStart, lastBalance, todayUsage, bubble, sound, volume, topmost, speak
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        x = try c.decodeIfPresent(Double.self, forKey: .x)
+        y = try c.decodeIfPresent(Double.self, forKey: .y)
+        day = try c.decodeIfPresent(String.self, forKey: .day) ?? ""
+        dayStart = try c.decodeIfPresent(Double.self, forKey: .dayStart)
+        lastBalance = try c.decodeIfPresent(Double.self, forKey: .lastBalance)
+        todayUsage = try c.decodeIfPresent(Double.self, forKey: .todayUsage) ?? 0
+        bubble = try c.decodeIfPresent(Bool.self, forKey: .bubble) ?? true
+        sound = try c.decodeIfPresent(String.self, forKey: .sound) ?? "duck"
+        volume = try c.decodeIfPresent(Double.self, forKey: .volume) ?? 80
+        topmost = try c.decodeIfPresent(Bool.self, forKey: .topmost) ?? true
+        speak = try c.decodeIfPresent(Bool.self, forKey: .speak) ?? false
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(x, forKey: .x)
+        try c.encodeIfPresent(y, forKey: .y)
+        try c.encode(day, forKey: .day)
+        try c.encodeIfPresent(dayStart, forKey: .dayStart)
+        try c.encodeIfPresent(lastBalance, forKey: .lastBalance)
+        try c.encode(todayUsage, forKey: .todayUsage)
+        try c.encode(bubble, forKey: .bubble)
+        try c.encode(sound, forKey: .sound)
+        try c.encode(volume, forKey: .volume)
+        try c.encode(topmost, forKey: .topmost)
+        try c.encode(speak, forKey: .speak)
+    }
 }
 
 let fm = FileManager.default
@@ -139,6 +207,7 @@ final class PetRootView: NSView {
             del.clickEffect()
         } else {
             del.snapAndSave()
+            del.wobble()
         }
     }
     override func rightMouseDown(with event: NSEvent) {
@@ -166,6 +235,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     var isRefreshing = false
 
     var downMouse: NSPoint = .zero
+    var emojiField: NSTextField!
+
+    var comboCount = 0
+    var lastClick: TimeInterval = 0
+    var lastHourMark = ""
+    var lastFestDay = ""
+    let speaker = NSSpeechSynthesizer()
 
     let cnTZ = TimeZone(identifier: "Asia/Shanghai")!
     let dayFmt: DateFormatter = {
@@ -249,6 +325,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if let wp = resURL("whale", "png") { whaleView.image = NSImage(contentsOfFile: wp) }
         root.addSubview(whaleView)
 
+        emojiField = NSTextField(labelWithString: "")
+        emojiField.font = NSFont.systemFont(ofSize: 22)
+        emojiField.alignment = .center
+        emojiField.isHidden = true
+        root.addSubview(emojiField)
+
         ruaView = NSImageView(frame: whaleView.frame)
         ruaView.imageScaling = .scaleProportionallyUpOrDown
         ruaView.isHidden = true
@@ -288,6 +370,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         whaleView.frame = NSRect(x: winW - 8 - whaleW, y: winH - bubbleH - 2 - whaleH, width: whaleW, height: whaleH)
         ruaView.frame = whaleView.frame
+        emojiField.sizeToFit()
+        emojiField.frame = NSRect(x: whaleView.frame.minX, y: whaleView.frame.maxY - 26, width: whaleW, height: 26)
 
         let clockW: CGFloat = 132, clockH: CGFloat = 24
         clockView.frame = NSRect(x: (winW - clockW) / 2, y: 8, width: clockW, height: clockH)
@@ -341,13 +425,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return isWeekday && ((mins >= 540 && mins < 720) || (mins >= 840 && mins < 1080))
     }
 
-    func sayLine() {
-        let peak = isPeakTime(Date())
-        var pool = linesNeutral
-        pool += peak ? linesPeak : linesValley
-        let hc = Calendar(identifier: .gregorian).dateComponents(in: cnTZ, from: Date())
-        if (hc.hour ?? 0) < 5 { pool += ["凌晨了，还折腾呢"] }
-        sayField.stringValue = pool.randomElement() ?? ""
+    func showSay(_ text: String) {
+        sayField.stringValue = text
         sayField.isHidden = false
         layoutViews()
         sayTimer?.invalidate()
@@ -357,19 +436,73 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    func sayLine() {
+        let peak = isPeakTime(Date())
+        var pool = linesNeutral
+        pool += peak ? linesPeak : linesValley
+        let hc = Calendar(identifier: .gregorian).dateComponents(in: cnTZ, from: Date())
+        if (hc.hour ?? 0) < 5 { pool += ["凌晨了，还折腾呢"] }
+        showSay(pool.randomElement() ?? "")
+    }
+
+    func speak(_ text: String) {
+        guard state.speak else { return }
+        speaker.stopSpeaking()
+        speaker.startSpeaking(text)
+    }
+
+    func comboLine() -> String? {
+        let now = Date().timeIntervalSince1970
+        if now - lastClick <= 1.2 { comboCount += 1 } else { comboCount = 1 }
+        lastClick = now
+        if comboCount >= 3 { comboCount = 0; return linesSecret.randomElement() }
+        return nil
+    }
+
     // ---------- 时钟：北京时间 + 峰谷 ----------
     func updateClock() {
         let now = Date()
         clockField.stringValue = clockFmt.string(from: now) + " 北京"
         let comp = Calendar(identifier: .gregorian).dateComponents(in: cnTZ, from: now)
         let peak = isPeakTime(now)
-        if peak {
+        let fest = festival(now)
+
+        if let fest = fest {
+            tagField.stringValue = fest.name
+            tagField.textColor = fest.color
+        } else if peak {
             tagField.stringValue = "高峰"
             tagField.textColor = NSColor(srgbRed: 1, green: 0xB8/255.0, blue: 0x6C/255.0, alpha: 1)
         } else {
             tagField.stringValue = "谷价"
             tagField.textColor = NSColor(srgbRed: 0x8B/255.0, green: 0xE9/255.0, blue: 0xA8/255.0, alpha: 1)
         }
+
+        // 节日装饰（头顶 emoji + 祝福）
+        let today = dayFmt.string(from: now)
+        if let fest = fest {
+            if lastFestDay != today {
+                lastFestDay = today
+                emojiField.stringValue = fest.emoji
+                emojiField.isHidden = false
+                showSay("\(fest.name)快乐")
+                speak("\(fest.name)快乐")
+            }
+        } else if !emojiField.isHidden {
+            emojiField.isHidden = true
+            lastFestDay = ""
+        }
+
+        // 整点报时彩蛋（节日当天不额外报时，避免与祝福冲突）
+        let hourMark = "\(today) \(comp.hour ?? 0)"
+        if lastHourMark != hourMark, (comp.minute ?? 0) == 0 {
+            lastHourMark = hourMark
+            if fest == nil {
+                showSay("\(comp.hour ?? 0) 点啦，整点报时")
+                speak("现在 \(comp.hour ?? 0) 点")
+            }
+        }
+
         layoutViews()
     }
 
@@ -408,10 +541,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         layer.add(anim, forKey: "bounce")
     }
 
+    func wobble() {
+        guard let layer = whaleView.layer else { return }
+        layer.removeAnimation(forKey: "wobble")
+        let anim = CASpringAnimation(keyPath: "transform.scale")
+        anim.fromValue = 0.93
+        anim.toValue = 1.0
+        anim.damping = 12
+        anim.mass = 1
+        anim.stiffness = 300
+        anim.initialVelocity = 0
+        anim.duration = anim.settlingDuration
+        layer.add(anim, forKey: "wobble")
+    }
+
     func clickEffect() {
         playSnd("1")
         showRua()
-        sayLine()
+        if let line = comboLine() {
+            showSay(line)
+            speak(line)
+        } else {
+            sayLine()
+        }
         bounce()
         refreshBalance()
     }
@@ -460,6 +612,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if state.dayStart == nil { state.dayStart = bal }
         if !isNewDay, let last = state.lastBalance, bal < last {
             state.todayUsage = ((state.todayUsage * 1e6).rounded() + ((last - bal) * 1e6).rounded()) / 1e6
+            speak(String(format: "余额减少 %.2f 元", last - bal))
         }
         state.lastBalance = bal
         saveState(state)
@@ -518,6 +671,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 if captured != "off" { self.playSnd("2") }
             }
         }
+        menu.addItem(.separator())
+
+        let speakItem = NSMenuItem(title: "语音播报", action: #selector(MenuTarget.fire(_:)), keyEquivalent: "")
+        speakItem.target = MenuTarget.shared
+        speakItem.state = state.speak ? .on : .off
+        MenuTarget.shared.handlers[ObjectIdentifier(speakItem)] = {
+            self.state.speak.toggle()
+            self.saveState(self.state)
+            if self.state.speak { self.speak("语音播报已开启") }
+        }
+        menu.addItem(speakItem)
         menu.addItem(.separator())
 
         addItem(state.topmost ? "取消置顶" : "设为置顶", {

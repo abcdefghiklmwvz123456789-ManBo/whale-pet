@@ -49,6 +49,14 @@ $script:linesValley = @(
 $script:linesPeak = @(
   '高峰时段，省着点用'
 )
+$script:linesSecret = @(
+  '呜哇，被你摸出彩蛋了',
+  '连续摸头，会秃的啦',
+  '嘿嘿，最喜欢这样了',
+  '再摸我就要融化了',
+  '你手速好快呀',
+  '挠到痒处了，再来一下'
+)
 
 # 法定节假日表（北京时间当天全天按谷价计；以国务院公告为准，调休补班的周末未计入）
 $script:holidays = @(
@@ -60,6 +68,18 @@ $script:holidays = @(
   '2027-09-15',
   '2027-10-01','2027-10-02','2027-10-03','2027-10-04','2027-10-05','2027-10-06','2027-10-07'
 )
+
+# 节日换装表（月-日 → 名称/装饰/主题色）
+$script:festivals = @{
+  '01-01' = @{ name = '元旦'; emoji = '🎆'; color = '#FFFF6B6B' }
+  '02-14' = @{ name = '情人节'; emoji = '💗'; color = '#FFFF7FB2' }
+  '05-20' = @{ name = '520'; emoji = '💕'; color = '#FFFF8FB2' }
+  '06-01' = @{ name = '儿童节'; emoji = '🎈'; color = '#FFFFC96B' }
+  '10-01' = @{ name = '国庆'; emoji = '🎉'; color = '#FFFF6B6B' }
+  '12-24' = @{ name = '平安夜'; emoji = '🍎'; color = '#FF6BE98A' }
+  '12-25' = @{ name = '圣诞'; emoji = '🎄'; color = '#FF6BE98A' }
+  '12-31' = @{ name = '跨年夜'; emoji = '🎇'; color = '#FFFFB86C' }
+}
 
 function Test-IsPeakTime {
   param($cn)
@@ -75,6 +95,30 @@ function Test-IsPeakTime {
 
 function Get-CnToday {
   [System.TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'China Standard Time').ToString('yyyy-MM-dd')
+}
+
+function Get-CnNow {
+  [System.TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'China Standard Time')
+}
+
+function Get-Festival($cn) {
+  $key = $cn.ToString('MM-dd')
+  if ($script:festivals.ContainsKey($key)) { return $script:festivals[$key] }
+  return $null
+}
+
+$script:comboCount    = 0
+$script:lastClickTicks = [long]0
+function Get-ComboLine {
+  $now = [DateTime]::UtcNow.Ticks
+  $elapsedMs = [double]($now - $script:lastClickTicks) / [double][TimeSpan]::TicksPerMillisecond
+  if ($elapsedMs -le 1200) { $script:comboCount++ } else { $script:comboCount = 1 }
+  $script:lastClickTicks = $now
+  if ($script:comboCount -ge 3) {
+    $script:comboCount = 0
+    return $script:linesSecret[(Get-Random -Minimum 0 -Maximum $script:linesSecret.Count)]
+  }
+  return $null
 }
 
 function Get-ApiKey {
@@ -94,7 +138,7 @@ function Load-State {
   $s = [ordered]@{
     x = $null; y = $null; day = ''; dayStart = $null
     lastBalance = $null; todayUsage = 0.0; bubble = $true
-    sound = 'duck'; volume = 80; topmost = $true
+    sound = 'duck'; volume = 80; topmost = $true; speak = $false
   }
   if (Test-Path $statePath) {
     try {
@@ -145,6 +189,7 @@ $xaml = @'
         </Image.RenderTransform>
       </Image>
       <Image x:Name="Rua" Width="132" Stretch="Uniform" Opacity="0" Visibility="Collapsed" IsHitTestVisible="False"/>
+      <TextBlock x:Name="FestivalEmoji" FontSize="22" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,-6,0,0" IsHitTestVisible="False" Visibility="Collapsed"/>
     </Grid>
     <Border CornerRadius="9" Background="#E011161F" Padding="10,5" HorizontalAlignment="Center" Margin="0,6,0,0">
       <StackPanel Orientation="Horizontal">
@@ -164,6 +209,7 @@ $rua        = $win.FindName('Rua')
 $scale      = $win.FindName('WhaleScale')
 $clockText  = $win.FindName('ClockText')
 $clockTag   = $win.FindName('ClockTag')
+$festEmoji  = $win.FindName('FestivalEmoji')
 
 function Set-Img($ctrl, $path) {
   if (-not (Test-Path $path)) { return }
@@ -257,6 +303,22 @@ function Play-Snd([string]$which) {
   Snd-Log "mci play $key type=$t err=$e3 vol-err=$e2 vol=$vol"
 }
 
+# ---------- 语音播报：系统 TTS（可开关，失败则静默降级） ----------
+$script:tts = $null
+try {
+  Add-Type -AssemblyName System.Speech
+  $script:tts = New-Object System.Speech.Synthesis.SpeechSynthesizer
+} catch { }
+function Speak([string]$text) {
+  if (-not $script:state.speak) { return }
+  if ($null -eq $script:tts) { return }
+  if ([string]::IsNullOrWhiteSpace($text)) { return }
+  try {
+    $script:tts.SpeakAsyncCancelAll()
+    [void]$script:tts.SpeakAsync($text)
+  } catch { }
+}
+
 # ---------- 全局异常保险丝：任何后台异常只记日志，绝不崩进程 ----------
 try {
   [System.Windows.Threading.Dispatcher]::CurrentDispatcher.add_UnhandledException({ param($s, $e) try { [IO.File]::AppendAllText($script:errPath, ("[{0}] dispatcher-ex: {1}" -f (Get-Date -Format 'HH:mm:ss'), $e.Exception.Message) + "`r`n") } catch { }; $e.Handled = $true })
@@ -273,16 +335,20 @@ function Update-Bubble {
   }
 }
 
-function Say-Line {
-  $cn = $null
-  try { $cn = [System.TimeZoneInfo]::ConvertTime([DateTime]::UtcNow, $script:cnTz) } catch { $cn = Get-Date }
-  $pool = $script:linesNeutral
-  if (Test-IsPeakTime $cn) { $pool = $pool + $script:linesPeak } else { $pool = $pool + $script:linesValley }
-  if ($cn.Hour -lt 5) { $pool = $pool + @('凌晨了，还折腾呢') }
-  $sayText.Text = $pool[(Get-Random -Minimum 0 -Maximum $pool.Count)]
+function Show-SayText([string]$text) {
+  if ([string]::IsNullOrWhiteSpace($text)) { return }
+  $sayText.Text = $text
   $sayText.Visibility = 'Visible'
   $script:sayTimer.Stop()
   $script:sayTimer.Start()
+}
+
+function Say-Line {
+  $cn = Get-CnNow
+  $pool = $script:linesNeutral
+  if (Test-IsPeakTime $cn) { $pool = $pool + $script:linesPeak } else { $pool = $pool + $script:linesValley }
+  if ($cn.Hour -lt 5) { $pool = $pool + @('凌晨了，还折腾呢') }
+  Show-SayText $pool[(Get-Random -Minimum 0 -Maximum $pool.Count)]
 }
 
 # 摸头：收起静态鲸鱼，单独播放动图
@@ -331,6 +397,31 @@ function Bounce {
   } catch { }
 }
 
+function Wobble {
+  try {
+    $scale.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleXProperty, $null)
+    $scale.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleYProperty, $null)
+    $ease = New-Object System.Windows.Media.Animation.ElasticEase
+    $ease.Oscillations = 3
+    $ease.Springiness  = 6
+    $ease.EasingMode   = [System.Windows.Media.Animation.EasingMode]::EaseOut
+    foreach ($prop in @([System.Windows.Media.ScaleTransform]::ScaleXProperty, [System.Windows.Media.ScaleTransform]::ScaleYProperty)) {
+      $kf = New-Object System.Windows.Media.Animation.DoubleAnimationUsingKeyFrames
+      $k1 = New-Object System.Windows.Media.Animation.LinearDoubleKeyFrame
+      $k1.KeyTime = [System.Windows.Media.Animation.KeyTime]::FromTimeSpan([TimeSpan]::Zero)
+      $k1.Value   = 0.93
+      $k2 = New-Object System.Windows.Media.Animation.EasingDoubleKeyFrame
+      $k2.KeyTime = [System.Windows.Media.Animation.KeyTime]::FromTimeSpan([TimeSpan]::FromMilliseconds(620))
+      $k2.Value   = 1.0
+      $k2.EasingFunction = $ease
+      [void]$kf.KeyFrames.Add($k1)
+      [void]$kf.KeyFrames.Add($k2)
+      [System.Windows.Media.Animation.Timeline]::SetDesiredFrameRate($kf, 120)
+      $scale.BeginAnimation($prop, $kf)
+    }
+  } catch { }
+}
+
 $script:ruaPlayTimer = New-Object System.Windows.Threading.DispatcherTimer
 $script:ruaPlayTimer.Add_Tick({
   if ($script:ruaFrames.Count -eq 0) { $script:ruaPlayTimer.Stop(); return }
@@ -349,13 +440,48 @@ $script:sayTimer.Interval = [TimeSpan]::FromMilliseconds(4200)
 $script:sayTimer.Add_Tick({ $sayText.Visibility = 'Collapsed'; $script:sayTimer.Stop() })
 # ---------- 时间条：北京时间 + 峰谷时段（高峰=工作日9-12/14-18，其余谷价，周末全天谷价） ----------
 $script:cnTz = [System.TimeZoneInfo]::FindSystemTimeZoneById('China Standard Time')
+$script:lastHourMark = ''
+$script:lastFestDay  = ''
 function Update-Clock {
   try {
-    $cn = [System.TimeZoneInfo]::ConvertTime([DateTime]::UtcNow, $script:cnTz)
+    $cn = Get-CnNow
     $clockText.Text = $cn.ToString('HH:mm:ss') + ' 北京'
+    $fest = Get-Festival $cn
     $peak = Test-IsPeakTime $cn
-    if ($peak) { $clockTag.Text = '高峰'; $clockTag.Foreground = [System.Windows.Media.BrushConverter]::new().ConvertFromString('#FFFFB86C') }
-    else { $clockTag.Text = '谷价'; $clockTag.Foreground = [System.Windows.Media.BrushConverter]::new().ConvertFromString('#FF8BE9A8') }
+    if ($null -ne $fest) {
+      $clockTag.Text = $fest.name
+      $clockTag.Foreground = [System.Windows.Media.BrushConverter]::new().ConvertFromString($fest.color)
+    } elseif ($peak) {
+      $clockTag.Text = '高峰'
+      $clockTag.Foreground = [System.Windows.Media.BrushConverter]::new().ConvertFromString('#FFFFB86C')
+    } else {
+      $clockTag.Text = '谷价'
+      $clockTag.Foreground = [System.Windows.Media.BrushConverter]::new().ConvertFromString('#FF8BE9A8')
+    }
+
+    # 节日装饰（头顶 emoji + 祝福）
+    if ($null -ne $fest) {
+      if ($script:lastFestDay -ne $cn.ToString('yyyy-MM-dd')) {
+        $script:lastFestDay = $cn.ToString('yyyy-MM-dd')
+        $festEmoji.Text = $fest.emoji
+        $festEmoji.Visibility = 'Visible'
+        Show-SayText ("{0}快乐" -f $fest.name)
+        Speak ("{0}快乐" -f $fest.name)
+      }
+    } elseif ($festEmoji.Visibility -eq 'Visible') {
+      $festEmoji.Visibility = 'Collapsed'
+      $script:lastFestDay = ''
+    }
+
+    # 整点报时彩蛋（节日当天不额外报时，避免与祝福冲突）
+    $hourMark = $cn.ToString('yyyy-MM-dd HH')
+    if ($script:lastHourMark -ne $hourMark -and $cn.Minute -eq 0) {
+      $script:lastHourMark = $hourMark
+      if ($null -eq $fest) {
+        Show-SayText ("{0} 点啦，整点报时" -f $cn.Hour)
+        Speak ("现在 {0} 点" -f $cn.Hour)
+      }
+    }
   } catch { }
 }
 $script:clockTimer = New-Object System.Windows.Threading.DispatcherTimer
@@ -369,7 +495,9 @@ $script:clockTimer.Start()
 function Invoke-ClickEffect {
   Play-Snd '1'
   Show-Rua
-  Say-Line
+  $combo = Get-ComboLine
+  if ($null -ne $combo) { Show-SayText $combo; Speak $combo }
+  else { Say-Line }
   Refresh-Balance
 }
 
@@ -404,7 +532,9 @@ $script:bgPollTimer.Add_Tick({
       if ($isNewDay) { $b.day = $today; $b.dayStart = $bal; $b.todayUsage = 0.0 }
       if ($null -eq $b.dayStart) { $b.dayStart = $bal }
       if (-not $isNewDay -and $null -ne $b.lastBalance -and $bal -lt [double]$b.lastBalance) {
-        $b.todayUsage = [math]::Round([double]$b.todayUsage + ([double]$b.lastBalance - $bal), 6)
+        $delta = [math]::Round([double]$b.lastBalance - $bal, 4)
+        $b.todayUsage = [math]::Round([double]$b.todayUsage + $delta, 6)
+        Speak ("余额减少 {0:N2} 元" -f $delta)
       }
       $b.lastBalance = $bal
       Save-State $b
@@ -510,6 +640,7 @@ $miVol     = New-Object System.Windows.Controls.MenuItem; $miVol.Header     = '�
 $miDuck    = New-Object System.Windows.Controls.MenuItem; $miDuck.Header    = '音效：小黄鸭'; $miDuck.IsCheckable = $true
 $miFx1     = New-Object System.Windows.Controls.MenuItem; $miFx1.Header     = '音效：音效1';  $miFx1.IsCheckable = $true
 $miMute    = New-Object System.Windows.Controls.MenuItem; $miMute.Header    = '静音';         $miMute.IsCheckable = $true
+$miSpeak   = New-Object System.Windows.Controls.MenuItem; $miSpeak.Header   = '语音播报';     $miSpeak.IsCheckable = $true
 $miTop     = New-Object System.Windows.Controls.MenuItem; $miTop.Header     = if ($script:state.topmost) { '取消置顶' } else { '设为置顶' }
 $miReset   = New-Object System.Windows.Controls.MenuItem; $miReset.Header   = '回到右下角'
 $miKey     = New-Object System.Windows.Controls.MenuItem; $miKey.Header     = '设置 API Key'
@@ -518,6 +649,7 @@ $miExit    = New-Object System.Windows.Controls.MenuItem; $miExit.Header    = '�
 $miDuck.IsChecked = ($script:state.sound -eq 'duck')
 $miFx1.IsChecked  = ($script:state.sound -eq 'fx1')
 $miMute.IsChecked = ($script:state.sound -eq 'off')
+$miSpeak.IsChecked = [bool]$script:state.speak
 
 $script:volItems = @{}
 foreach ($lv in @(100, 80, 60, 40, 20)) {
@@ -547,6 +679,7 @@ $miBubble.Add_Click({
 $miDuck.Add_Click({ $script:state.sound = 'duck'; $miDuck.IsChecked = $true; $miFx1.IsChecked = $false; $miMute.IsChecked = $false; Save-State $script:state; Play-Snd '2' })
 $miFx1.Add_Click({  $script:state.sound = 'fx1';  $miDuck.IsChecked = $false; $miFx1.IsChecked = $true; $miMute.IsChecked = $false; Save-State $script:state; Play-Snd '2' })
 $miMute.Add_Click({ $script:state.sound = 'off';  $miDuck.IsChecked = $false; $miFx1.IsChecked = $false; $miMute.IsChecked = $true; Save-State $script:state })
+$miSpeak.Add_Click({ $script:state.speak = -not [bool]$script:state.speak; $miSpeak.IsChecked = [bool]$script:state.speak; Save-State $script:state; if ($script:state.speak) { Speak '语音播报已开启' } })
 $miTop.Add_Click({
   if ($win.Topmost) { $win.Topmost = $false; $miTop.Header = '设为置顶'; $script:state.topmost = $false }
   else { $win.Topmost = $true; $miTop.Header = '取消置顶'; $script:state.topmost = $true }
@@ -568,6 +701,7 @@ $menu.Items.Add((New-Object System.Windows.Controls.Separator)) | Out-Null
 $menu.Items.Add($miDuck)    | Out-Null
 $menu.Items.Add($miFx1)     | Out-Null
 $menu.Items.Add($miMute)    | Out-Null
+$menu.Items.Add($miSpeak)   | Out-Null
 $menu.Items.Add((New-Object System.Windows.Controls.Separator)) | Out-Null
 $menu.Items.Add($miTop)     | Out-Null
 $menu.Items.Add($miReset)   | Out-Null
@@ -608,10 +742,6 @@ $release = {
   if ($null -eq $script:dragFrom) { return }
   $script:dragFrom = $null
   try { $win.ReleaseMouseCapture() } catch { }
-  $scale.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleXProperty, $null)
-  $scale.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleYProperty, $null)
-  $scale.ScaleX = 1.0
-  $scale.ScaleY = 1.0
   if ($script:dragMoved) {
     if ([math]::Abs($win.Left - $wa.Left)  -lt 50) { $win.Left = $wa.Left }
     if ([math]::Abs($win.Left + $win.ActualWidth - $wa.Right) -lt 50) { $win.Left = $wa.Right - $win.ActualWidth }
@@ -619,7 +749,12 @@ $release = {
     if ([math]::Abs($win.Top + $win.ActualHeight - $wa.Bottom) -lt 50) { $win.Top = $wa.Bottom - $win.ActualHeight }
     $script:state.x = $win.Left; $script:state.y = $win.Top
     Save-State $script:state
+    Wobble
   } else {
+    $scale.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleXProperty, $null)
+    $scale.BeginAnimation([System.Windows.Media.ScaleTransform]::ScaleYProperty, $null)
+    $scale.ScaleX = 1.0
+    $scale.ScaleY = 1.0
     Invoke-ClickEffect
   }
 }
