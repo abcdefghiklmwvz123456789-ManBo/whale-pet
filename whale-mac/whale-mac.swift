@@ -1,4 +1,4 @@
-// whale-mac.swift —— 小鲸鱼余额挂件 macOS 版（v1.1.1）
+// whale-mac.swift —— 小鲸鱼余额挂件 macOS 版（v2.1.0）
 // 功能对齐 Windows 版：无边框透明置顶 / 气泡余额+今日用量 / 摸头GIF / 双音效+音量档
 // 拖拽边缘吸附 / 北京时间+峰谷时钟 / 60秒自动刷新 / 单实例锁 / 右键菜单
 // 编译：swiftc -O whale-mac.swift -o whale-pet-mac
